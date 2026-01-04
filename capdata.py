@@ -2523,6 +2523,97 @@ class CapData(object):
             return df_flt
 
     @update_summary
+    def filter_inv_outage(self, columns, inplace=True):
+        """
+        New filter added by DT.
+        Remove data with individual inverter power below 0.1 due to inverter outage.
+        This filter should be run after irradiance filters.
+
+        Parameters
+        ----------
+        columns : None or str, default None
+            By default filter is applied to the power data identified in the
+            `regression_cols` attribute.
+            Pass a column name or column group to filter on. When passing a
+            column group the power filter is applied to each column in the
+            group.
+        inplace : bool, default True
+            Default of true writes filtered dataframe back to data_filtered
+            attribute.
+
+        Returns
+        -------
+        Dataframe when inplace is false.
+        """
+        power = 0.1
+
+        if columns is None:
+            return warnings.warn('inverter power columns must be a provided.')
+        elif isinstance(columns, str):
+            if columns in self.column_groups.keys():
+                power_data = self.floc[columns]
+                multiple_columns = True
+            else:
+                power_data = pd.DataFrame(self.data_filtered[columns])
+                power_data.rename(columns={power_data.columns[0]: 'power'},
+                                  inplace=True)
+
+        if multiple_columns:
+            filtered_power_bool = power_data.apply(lambda x: all(x > power),
+                                                   axis=1)
+        else:
+            filtered_power_bool = power_data['power'] > power
+
+        df_flt = self.data_filtered[filtered_power_bool]
+
+        if inplace:
+            self.data_filtered = df_flt
+        else:
+            return df_flt
+
+    @update_summary
+    def filter_inv_clipping(self, inv_setpoint_column_group, inv_power_column_group, inplace=True):
+        """
+        New filter added by DT.
+        Remove data with inverter clipping (inverter power greater than inverter setpoint)
+
+        Parameters
+        ----------
+        inv_setpoint_column_group : string
+            Column group name for inverter setpoints
+        inv_power_column_group : string
+            Column group name for inverter powers
+        percent : float
+            Max. inverter power over setpoint for filter. Default value is 0.98 (98%)
+        inplace : bool, default True
+            Default of true writes filtered dataframe back to data_filtered
+            attribute.
+
+        Returns
+        -------
+        Dataframe when inplace is false.
+        """
+
+        if inv_setpoint_column_group is None:
+            return warnings.warn('inverter setpoint column group name must be provided.')
+        if inv_power_column_group is None:
+            return warnings.warn('inverter power column group name must be provided.')
+        elif isinstance(inv_power_column_group, str) and isinstance(inv_setpoint_column_group,str):
+                inv_power_data = self.loc[inv_power_column_group]
+                inv_setpoint_data = self.loc[inv_setpoint_column_group]
+
+        clipping = inv_power_data.gt(inv_setpoint_data * 0.98)
+        drop_mask = clipping.any(axis=1)
+        keep_mask = ~drop_mask
+
+        df_flt = self.data_filtered.loc[keep_mask]
+
+        if inplace:
+            self.data_filtered = df_flt
+        else:
+            return df_flt
+        
+    @update_summary
     def filter_custom(self, func, *args, **kwargs):
         """
         Apply `update_summary` decorator to passed function.
